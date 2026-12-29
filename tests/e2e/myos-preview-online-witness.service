@@ -1,0 +1,25 @@
+[Unit]
+Description=Observe bounded guest-local Core OS online preview state
+After=greetd.service
+ConditionPathExists=/dev/ttyS0
+
+[Service]
+Type=exec
+User=myos-user
+Group=myos-user
+ExecStart=/usr/local/libexec/myos-preview-online-witness
+StandardInput=null
+StandardOutput=journal+console
+StandardError=journal+console
+RuntimeMaxSec=115s
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadOnlyPaths=/home
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+
+[Install]
+WantedBy=graphical.target

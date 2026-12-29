@@ -1,0 +1,26 @@
+pkgname=myos-runtime
+pkgver=0.1.0
+pkgrel=3
+pkgdesc='Core OS typed system API, read-only daemon and CLI'
+arch=('x86_64')
+license=('LicenseRef-Local-Development')
+depends=('glibc' 'gcc-libs' 'systemd' 'dbus' 'pacman')
+options=('!strip' '!debug')
+
+package() {
+    local staged="$startdir/input"
+    install -Dm0755 "$staged/myosd" "$pkgdir/usr/bin/myosd"
+    install -Dm0755 "$staged/myosctl" "$pkgdir/usr/bin/myosctl"
+    install -Dm0755 "$staged/sky" "$pkgdir/usr/bin/sky"
+    install -Dm0644 "$staged/myosd.service" "$pkgdir/usr/lib/systemd/system/myosd.service"
+    install -Dm0644 "$staged/myosd.sysusers.conf" "$pkgdir/usr/lib/sysusers.d/myosd.conf"
+    install -Dm0644 "$staged/org.myos.conf" "$pkgdir/usr/share/dbus-1/system.d/org.myos.conf"
+    if [[ -f "$staged/org.myos.service" ]]; then
+        install -Dm0644 "$staged/org.myos.service" "$pkgdir/usr/share/dbus-1/system-services/org.myos.service"
+    fi
+    local interface
+    for interface in System1 Memory1 Hardware1 CPU1 Drivers1 Storage1 Packages1 GPU1; do
+        install -Dm0644 "$staged/org.myos.$interface.xml" "$pkgdir/usr/share/myos/api/org.myos.$interface.xml"
+    done
+    install -Dm0644 "$staged/NOTICE" "$pkgdir/usr/share/doc/myos-runtime/NOTICE"
+}

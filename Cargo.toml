@@ -1,0 +1,26 @@
+[workspace]
+resolver = "3"
+members = ["crates/system-api", "crates/ipc", "crates/sdk", "managers/linux", "managers/packages", "daemons/myosd", "cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.87"
+
+[workspace.dependencies]
+myos-api = { path = "crates/system-api" }
+myos-ipc = { path = "crates/ipc" }
+myos-sdk = { path = "crates/sdk" }
+myos-linux = { path = "managers/linux" }
+myos-packages = { path = "managers/packages" }
+blocking = "1.6"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1"
+zbus = { version = "=5.18.0", default-features = false, features = ["async-io"] }
+clap = { version = "4.6", features = ["derive"] }
+async-io = "2.6"
+async-signal = "0.2"
+futures-lite = "2.6"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"

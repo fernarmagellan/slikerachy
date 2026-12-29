@@ -1,0 +1,27 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>MYOS audio QA ready</title>
+<h1>Firefox audio transport check</h1>
+<p>One short synthesized 617 Hz test signal. No network or microphone.</p>
+<button id="start" autofocus>Play test signal</button>
+<audio id="sample" src="tone.wav" preload="auto"></audio>
+<script>
+"use strict";
+const audio = document.querySelector("#sample");
+const start = document.querySelector("#start");
+const play = () => {
+  audio.currentTime = 0;
+  audio.volume = 0.65;
+  audio.play().catch(() => { document.title = "MYOS audio QA error"; });
+};
+start.addEventListener("click", play);
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.repeat) {
+    event.preventDefault();
+    play();
+  }
+});
+audio.addEventListener("playing", () => { document.title = "MYOS audio QA playing"; });
+audio.addEventListener("ended", () => { document.title = "MYOS audio QA ended"; });
+audio.addEventListener("error", () => { document.title = "MYOS audio QA error"; });
+</script>

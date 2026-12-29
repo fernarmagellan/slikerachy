@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# One-shot local observations; accepts no requests or input.
+set -euo pipefail
+export PATH=/usr/bin:/bin LC_ALL=C
+exec </dev/null
+witness_step=identity
+on_exit() {
+  local rc=$?
+  if (( rc != 0 )); then
+    printf '\nMYOS_PREVIEW_PROOF_FAILED step=%s\n' "$witness_step"
+  fi
+}
+trap on_exit EXIT
+printf '%s\n' 'MYOS_PREVIEW_PROOF_BEGIN'
+grep -qx 'ID=myos' /etc/os-release
+witness_step=serial_guard
+test "$(readlink /etc/systemd/system/myos-demo-serial.service)" = /dev/null
+witness_step=account_locks
+awk -F: '($1=="root" || $1=="myos-user") && $2=="!" { locked++ }
+         END { exit locked!=2 }' /etc/shadow
+witness_step=network_guard
+network=loopback
+marker=/etc/myos/desktop/preview-network
+if [[ -e $marker || -L $marker ]]; then
+  [[ -f $marker && ! -L $marker && $(cat "$marker") == nat ]] || exit 1
+  network=nat
+else
+  interfaces=(/sys/class/net/*)
+  (( ${#interfaces[@]} == 1 )) && [[ ${interfaces[0]} == /sys/class/net/lo ]] || exit 1
+  [[ -z $(ip -4 route show default) && -z $(ip -6 route show default) ]] || exit 1
+fi
+network_ready() {
+  [[ $network == nat ]] || return 0
+  local row kind via gateway dev iface extra
+  row=$(ip -4 route show default) && [[ $row != *$'\n'* ]] || return 1
+  read -r kind via gateway dev iface extra <<<"$row"
+  [[ $kind == default && $via == via && $gateway == 10.0.2.2 &&
+     $dev == dev && $iface =~ ^[A-Za-z0-9_-]+$ && $iface != lo ]] || return 1
+  [[ -n $(ip -4 -o addr show dev "$iface" scope global) ]] || return 1
+  resolvectl dns "$iface" | grep -Eq '(^|[[:space:]])10[.]0[.]2[.]3([[:space:]]|$)'
+}
+witness_step=graphical_target
+test "$(systemctl get-default)" = graphical.target
+witness_step=desktop_identity
+uid=$(id -u myos-user)
+gid=$(id -g myos-user)
+(( uid >= 1000 && gid >= 1000 ))
+runtime=/run/user/$uid
+as_desktop() {
+  setpriv --reuid="$uid" --regid="$gid" --clear-groups --     env -i PATH=/usr/bin:/bin XDG_RUNTIME_DIR="$runtime" "$@"
+}
+ready() {
+  local session wayland signature
+  witness_step=graphical_seat
+  session=$(loginctl show-seat seat0 -p ActiveSession --value) && [[ -n $session ]] &&
+    [[ $(loginctl show-session "$session" -p Name --value) == myos-user ]] &&
+    [[ $(loginctl show-session "$session" -p Active --value) == yes ]] || return 1
+  witness_step=hyprland_process
+  pgrep -u "$uid" -x Hyprland >/dev/null || return 1
+  witness_step=waybar_process
+  pgrep -u "$uid" -x waybar >/dev/null || return 1
+  witness_step=wayland_socket
+  wayland=$(find "$runtime" -maxdepth 1 -name 'wayland-*' -type s -uid "$uid" -print -quit) &&
+    [[ -n $wayland ]] || return 1
+  witness_step=hyprland_instance
+  signature=$(as_desktop hyprctl -j instances | python3 -c     'import json,sys; print(next(i["instance"] for i in json.load(sys.stdin)))') &&
+    [[ -n $signature ]] || return 1
+  witness_step=monitor
+  as_desktop env HYPRLAND_INSTANCE_SIGNATURE="$signature" hyprctl -j monitors |
+    python3 -c 'import json,sys; assert any(m["width"] > 0 for m in json.load(sys.stdin))' || return 1
+  witness_step=native_terminal
+  as_desktop env HYPRLAND_INSTANCE_SIGNATURE="$signature" hyprctl -j clients |
+    python3 -c 'import json,sys; assert any(c["class"].lower()=="foot" and not c["xwayland"] for c in json.load(sys.stdin))'
+}
+for _ in {1..54}; do
+  witness_step=network_dhcp
+  if network_ready 2>/dev/null && ready 2>/dev/null; then
+    printf '\nMYOS_PREVIEW_READY id=myos user=myos-user root_locked=yes serial_root=masked network=%s hyprland=wayland monitor=active foot=native waybar=running\n' "$network"
+    exit 0
+  fi
+  sleep 1
+done
+exit 1

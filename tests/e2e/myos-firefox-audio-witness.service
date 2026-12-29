@@ -1,0 +1,25 @@
+[Unit]
+Description=Read bounded Core OS Firefox audio-fixture evidence
+After=greetd.service
+ConditionPathExists=/dev/ttyS0
+
+[Service]
+Type=exec
+User=myos-user
+Group=myos-user
+ExecStart=/usr/local/libexec/myos-firefox-audio-witness
+StandardInput=null
+StandardOutput=journal+console
+StandardError=journal+console
+RuntimeMaxSec=125s
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadOnlyPaths=/home
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+
+[Install]
+WantedBy=graphical.target

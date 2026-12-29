@@ -1,0 +1,11 @@
+[package]
+name = "myos-linux"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+myos-api.workspace = true

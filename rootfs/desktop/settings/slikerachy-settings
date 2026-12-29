@@ -1,0 +1,270 @@
+#!/usr/bin/python3
+"""Small, unprivileged display settings client for the slikerachy guest."""
+
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import time
+
+HYPR = "/usr/bin/hyprctl"
+SETTINGS = "/usr/local/bin/slikerachy-settings"
+DISPLAY_TIMEOUT = 15
+MODE = re.compile(r"([1-9][0-9]{2,3})x([1-9][0-9]{2,3})@([0-9]{1,3}(?:\.[0-9]{1,3})?)(?:Hz)?", re.I)
+OUTPUT = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
+TOKEN = re.compile(r"display-rollback-[a-z0-9_]{8}")
+
+
+def hypr(*args):
+    result = subprocess.run([HYPR, *args], check=True, capture_output=True, text=True, timeout=3)
+    return result.stdout.strip()
+
+
+def parse_mode(value):
+    match = MODE.fullmatch(value) if isinstance(value, str) else None
+    if not match:
+        return None
+    sw, sh, sr = match.groups()
+    w, h, refresh = int(sw), int(sh), float(sr)
+    if 800 <= w <= 3840 and 480 <= h <= 2160 and 24 <= refresh <= 144:
+        return (f"{sw}x{sh}@{sr}", w, h, refresh)
+    return None
+
+
+def validate(name, mode, scale):
+    return (
+        OUTPUT.fullmatch(name) is not None
+        and mode is not None
+        and scale in (1, 2)
+        and mode[1] % scale == 0
+        and mode[2] % scale == 0
+        and mode[1] // scale >= 800
+        and mode[2] // scale >= 480
+    )
+
+
+def read_monitor():
+    active = [m for m in json.loads(hypr("-j", "monitors")) if not m.get("disabled")]
+    if len(active) != 1 or not OUTPUT.fullmatch(active[0].get("name", "")):
+        raise ValueError("Display settings require one active guest output.")
+    return active[0]
+
+
+def same_mode(monitor, mode, scale):
+    return (
+        monitor["width"] == mode[1]
+        and monitor["height"] == mode[2]
+        and abs(float(monitor["refreshRate"]) - mode[3]) < 0.2
+        and abs(float(monitor["scale"]) - scale) < 0.05
+    )
+
+
+def set_mode(name, mode, scale):
+    if not validate(name, mode, scale):
+        raise ValueError("Unsupported resolution or integer scale.")
+    response = hypr("eval", f'hl.monitor({{ output = "{name}", mode = "{mode[0]}", position = "auto", scale = {scale} }})')
+    if response.lower() != "ok":
+        raise ValueError("Hyprland rejected the display request.")
+    for _ in range(5):
+        if same_mode(read_monitor(), mode, scale):
+            return
+        time.sleep(0.15)
+    raise ValueError("The requested mode was not applied by Hyprland.")
+
+
+def runtime_dir():
+    root = Path(os.environ["XDG_RUNTIME_DIR"])
+    if not root.is_absolute() or root.stat().st_uid != os.getuid():
+        raise ValueError("No private guest Wayland runtime directory.")
+    dest = root / "slikerachy-settings"
+    dest.mkdir(mode=0o700, exist_ok=True)
+    if dest.is_symlink() or dest.stat().st_uid != os.getuid() or dest.stat().st_mode & 0o077:
+        raise ValueError("Unsafe settings runtime directory.")
+    return dest
+
+
+def save(name, mode, scale):
+    if not validate(name, mode, scale):
+        raise ValueError("Cannot save an unsupported display setup.")
+    config = Path(os.getenv("XDG_CONFIG_HOME") or Path.home() / ".config") / "slikerachy"
+    config.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd, path = tempfile.mkstemp(prefix=".display-", dir=config)
+    try:
+        with os.fdopen(fd, "w", encoding="ascii") as stream:
+            stream.write(f"{name} {mode[0]} {scale}\n")
+        os.replace(path, config / "display.conf")
+    finally:
+        Path(path).unlink(missing_ok=True)
+
+
+def watchdog(name):
+    if TOKEN.fullmatch(name) is None:
+        return 2
+    path = runtime_dir() / name
+    time.sleep(DISPLAY_TIMEOUT + 1)
+    if path.exists():
+        try:
+            hypr("reload")
+        finally:
+            path.unlink(missing_ok=True)
+    return 0
+
+
+def gui():
+    import gi
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import GLib, Gtk
+
+    scratch = runtime_dir()
+    lock = (scratch / "app.lock").open("a")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return 0
+    win = Gtk.Window(title="slikerachy Settings")
+    win.set_default_size(490, 300)
+    win.set_border_width(24)
+    layout = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+    win.add(layout)
+    title = Gtk.Label(xalign=0)
+    title.set_markup("<big><b>Display</b></big>")
+    layout.pack_start(title, False, False, 0)
+    output = Gtk.Label(xalign=0)
+    layout.pack_start(output, False, False, 0)
+    mode_combo, scale_combo = Gtk.ComboBoxText(), Gtk.ComboBoxText()
+    grid = Gtk.Grid(row_spacing=12, column_spacing=20)
+    layout.pack_start(grid, False, False, 0)
+    for i, (label, widget) in enumerate((("_Resolution", mode_combo), ("_Scale", scale_combo))):
+        row = Gtk.Label(label=label, use_underline=True, xalign=0)
+        row.set_mnemonic_widget(widget)
+        grid.attach(row, 0, i, 1, 1)
+        widget.set_hexpand(True)
+        grid.attach(widget, 1, i, 1, 1)
+    scale_combo.append("1", "100% (1×)")
+    scale_combo.append("2", "200% (2×)")
+    apply = Gtk.Button.new_with_mnemonic("_Apply…")
+    apply.set_halign(Gtk.Align.END)
+    layout.pack_start(apply, False, False, 0)
+    status = Gtk.Label(xalign=0, wrap=True)
+    layout.pack_start(status, False, False, 0)
+    choices = {}
+
+    def refresh():
+        monitor = read_monitor()
+        output.set_text(f'{monitor["name"]} · {monitor["width"]} × {monitor["height"]} · {round(float(monitor["scale"])*100)}%')
+        mode_combo.remove_all()
+        choices.clear()
+        chosen = None
+        for raw in monitor.get("availableModes", []):
+            current = parse_mode(raw)
+            if current and current[0] not in choices:
+                choices[current[0]] = current
+                mode_combo.append(current[0], f"{current[1]} × {current[2]} · {current[3]:g} Hz")
+                if same_mode(monitor, current, float(monitor["scale"])):
+                    chosen = current[0]
+        if chosen:
+            mode_combo.set_active_id(chosen)
+        elif choices:
+            mode_combo.set_active(0)
+        scale_combo.set_active_id("2" if float(monitor["scale"]) > 1.9 else "1")
+        apply.set_sensitive(bool(choices))
+        return monitor
+
+    def change(_):
+        token = None
+        dialog = None
+        try:
+            if any(scratch.glob("display-rollback-*")):
+                raise ValueError("A previous change is reverting. Try again in a moment.")
+            monitor = read_monitor()
+            name = monitor["name"]
+            mode = choices.get(mode_combo.get_active_id())
+            scale = int(scale_combo.get_active_id())
+            if not validate(name, mode, scale):
+                raise ValueError("That scale leaves too little usable screen area. Choose a larger resolution or 100%.")
+            if same_mode(monitor, mode, scale):
+                status.set_text("That display configuration is already active.")
+                return
+            fd, path = tempfile.mkstemp(prefix="display-rollback-", dir=scratch)
+            os.close(fd)
+            token = Path(path)
+            try:
+                subprocess.Popen(
+                    [SETTINGS, "--revert-after", token.name], start_new_session=True,
+                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                )
+            except OSError:
+                token.unlink(missing_ok=True)
+                raise
+            deadline = time.monotonic() + DISPLAY_TIMEOUT
+            set_mode(name, mode, scale)
+            dialog = Gtk.MessageDialog(
+                transient_for=win, modal=True, message_type=Gtk.MessageType.QUESTION,
+                text="Keep these display settings?",
+            )
+            dialog.add_button("_Revert", Gtk.ResponseType.CANCEL)
+            dialog.add_button("_Keep changes", Gtk.ResponseType.OK)
+            dialog.set_default_response(Gtk.ResponseType.CANCEL)
+
+            def tick():
+                left = int(deadline - time.monotonic() + 1)
+                if left <= 0:
+                    dialog.response(Gtk.ResponseType.CANCEL)
+                    return False
+                dialog.format_secondary_text(f"Previous settings return in {left} seconds unless you keep this change.")
+                return True
+
+            dialogs_timer = GLib.timeout_add(250, tick)
+            dialog.format_secondary_text("The previous display settings return automatically if you do nothing.")
+            response = dialog.run()
+            if GLib.MainContext.default().find_source_by_id(dialogs_timer) is not None:
+                GLib.source_remove(dialogs_timer)
+            dialog.destroy()
+            dialog = None
+            if response == Gtk.ResponseType.OK and time.monotonic() < deadline and token.exists():
+                save(name, mode, scale)
+                token.unlink()
+                status.set_text("Display settings saved for this guest account.")
+            else:
+                hypr("reload")
+                token.unlink(missing_ok=True)
+                status.set_text("Previous display settings restored.")
+            refresh()
+        except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as error:
+            if dialog is not None:
+                dialog.destroy()
+            if token is not None and token.exists():
+                try:
+                    hypr("reload")
+                    token.unlink(missing_ok=True)
+                except (OSError, subprocess.SubprocessError):
+                    pass  # detached watchdog still retries the restore
+            status.set_text(str(error))
+
+    win.connect("destroy", Gtk.main_quit)
+    apply.connect("clicked", change)
+    try:
+        refresh()
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        status.set_text(str(error))
+        apply.set_sensitive(False)
+    win.show_all()
+    scale_combo.grab_focus()
+    Gtk.main()
+    return 0
+
+
+if __name__ == "__main__":
+    if os.geteuid() == 0:
+        raise SystemExit("slikerachy Settings requires a regular guest session.")
+    if len(sys.argv) == 3 and sys.argv[1] == "--revert-after":
+        raise SystemExit(watchdog(sys.argv[2]))
+    if len(sys.argv) != 1:
+        raise SystemExit(2)
+    if not os.environ.get("HYPRLAND_INSTANCE_SIGNATURE") or not os.environ.get("WAYLAND_DISPLAY"):
+        raise SystemExit("slikerachy Settings requires an active Hyprland Wayland session.")
+    raise SystemExit(gui())

@@ -1,0 +1,25 @@
+[Unit]
+Description=Observe bounded slikerachy preview GUI and display state
+After=greetd.service myosd.service
+ConditionPathExists=/dev/ttyS0
+
+[Service]
+Type=exec
+User=myos-user
+Group=myos-user
+ExecStart=/usr/local/libexec/myos-slikerachy-witness
+StandardInput=null
+StandardOutput=journal+console
+StandardError=journal+console
+RuntimeMaxSec=145s
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadOnlyPaths=/home
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+
+[Install]
+WantedBy=graphical.target

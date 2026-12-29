@@ -1,0 +1,13 @@
+[terminal]
+vt = 1
+switch = true
+
+# Only in the disposable, offline preview image. Once the session ends,
+# greetd returns to a normal authentication prompt rather than auto-restarting it.
+[initial_session]
+command = "/usr/local/bin/myos-wayland-session"
+user = "myos-user"
+
+[default_session]
+command = "/usr/bin/tuigreet --time --greeting 'Core OS Preview ended; reboot to restart' --cmd /usr/local/bin/myos-wayland-session"
+user = "greeter"

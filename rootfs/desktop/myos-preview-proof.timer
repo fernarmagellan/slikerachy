@@ -1,0 +1,9 @@
+[Unit]
+Description=Run preview-only boot evidence once
+
+[Timer]
+OnBootSec=3s
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

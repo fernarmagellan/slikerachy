@@ -1,0 +1,20 @@
+[package]
+name = "myosd"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+myos-api.workspace = true
+myos-ipc.workspace = true
+myos-linux.workspace = true
+zbus.workspace = true
+clap.workspace = true
+async-io.workspace = true
+async-signal.workspace = true
+futures-lite.workspace = true
+myos-packages.workspace = true
+blocking.workspace = true

@@ -1,0 +1,11 @@
+{
+  "layer": "top",
+  "position": "top",
+  "height": 32,
+  "spacing": 8,
+  "modules-left": ["custom/myos", "hyprland/workspaces"],
+  "modules-center": ["hyprland/window"],
+  "modules-right": ["clock"],
+  "custom/myos": {"format": "  slikerachy  ", "tooltip": false},
+  "clock": {"format": "{:%a %H:%M}", "tooltip": false}
+}

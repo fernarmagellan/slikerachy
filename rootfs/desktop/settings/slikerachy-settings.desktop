@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=slikerachy Settings
+Comment=Set this guest display resolution and scale
+Exec=/usr/local/bin/slikerachy-settings
+Icon=preferences-desktop-display
+Terminal=false
+Categories=Settings;DesktopSettings;
+Keywords=Display;Monitor;Resolution;Scale;
+StartupNotify=true

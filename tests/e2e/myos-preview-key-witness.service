@@ -1,0 +1,25 @@
+[Unit]
+Description=Observe bounded nonroot Core OS preview shortcut state
+After=greetd.service
+ConditionPathExists=/dev/ttyS0
+
+[Service]
+Type=exec
+User=myos-user
+Group=myos-user
+ExecStart=/usr/local/libexec/myos-preview-key-witness
+StandardInput=null
+StandardOutput=journal+console
+StandardError=journal+console
+RuntimeMaxSec=110s
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadOnlyPaths=/home
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+
+[Install]
+WantedBy=graphical.target

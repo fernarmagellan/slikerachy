@@ -1,0 +1,18 @@
+# Core OS desktop VM: no physical interfaces are configured here.
+# The default QEMU desktop attaches no NIC; --nat provides VirtIO Ethernet.
+[Match]
+Driver=virtio_net
+
+[Link]
+RequiredForOnline=no
+
+[Network]
+DHCP=ipv4
+IPv6AcceptRA=no
+LinkLocalAddressing=no
+LLDP=no
+EmitLLDP=no
+
+[DHCPv4]
+UseHostname=no
+SendHostname=no

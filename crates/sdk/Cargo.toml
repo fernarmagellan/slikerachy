@@ -1,0 +1,15 @@
+[package]
+name = "myos-sdk"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+myos-api.workspace = true
+myos-ipc.workspace = true
+zbus.workspace = true
+async-io.workspace = true
+futures-lite.workspace = true

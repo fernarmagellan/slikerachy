@@ -1,0 +1,6 @@
+* { font-family: "DejaVu Sans", sans-serif; font-size: 13px; }
+window#waybar { background: #121522; color: #e8ecfa; }
+#custom-myos { color: #a9baff; font-weight: bold; }
+#workspaces button { color: #c6ceef; padding: 0 7px; }
+#workspaces button.active { background: #303e75; color: #ffffff; }
+#clock { padding: 0 12px; color: #d0d7f2; }
